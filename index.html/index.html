@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>重回1848 · 共产党宣言互动叙事</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+        body, html { width: 100%; height: 100%; overflow: hidden; font-family: 'Segoe UI', 'Times New Roman', serif; background: #000; }
+        .fullscreen-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-size: cover; background-position: center; background-repeat: no-repeat; transition: background-image 0.3s ease; z-index: 0; }
+        .bottom-panel { position: absolute; bottom: 0; left: 0; width: 100%; height: 36%; background: rgba(0,0,0,0.85); backdrop-filter: blur(12px); color: #f2e6d5; padding: 1rem 2rem; display: flex; flex-direction: column; justify-content: space-between; border-top-left-radius: 2rem; border-top-right-radius: 2rem; z-index: 10; overflow-y: auto; }
+        .role-status { display: flex; justify-content: space-between; margin-bottom: 0.8rem; font-size: 0.8rem; border-bottom: 1px solid #c0a16b; padding-bottom: 0.5rem; }
+        .role-name { background: #a57348; padding: 0.2rem 1rem; border-radius: 30px; }
+        .stats { font-family: monospace; display: flex; gap: 1rem; }
+        .narrative { margin: 0.5rem 0; line-height: 1.5; font-size: 0.95rem; overflow-y: auto; flex:1; }
+        .options { margin-top: 0.8rem; display: flex; flex-direction: column; gap: 0.7rem; }
+        button { background: #d4bc8a; border: none; padding: 0.7rem; border-radius: 40px; font-size: 0.9rem; font-weight: bold; color: #2c241a; cursor: pointer; width: 100%; }
+        button:hover { background: #c4aa72; transform: translateX(5px); }
+        .sound-control { position: absolute; top: 20px; right: 20px; z-index: 20; display: flex; gap: 10px; align-items: center; }
+        .sound-btn { background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); color: #fff; border: 1px solid #c0a16b; padding: 0.3rem 0.8rem; border-radius: 30px; font-size: 0.7rem; width: auto; }
+        .mode-check { position: absolute; top: 20px; left: 20px; z-index: 20; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); padding: 0.3rem 0.8rem; border-radius: 30px; color: #fff; font-size: 0.7rem; display: flex; align-items: center; gap: 6px; }
+        .mode-check input { margin: 0; }
+        .hidden { display: none; }
+        .cover-title { font-size: 3rem; font-weight: bold; text-align: center; text-shadow: 4px 4px 8px rgba(0,0,0,0.5); letter-spacing: 4px; margin-bottom: 0.5rem; }
+        .cover-sub { font-size: 1.1rem; text-align: center; font-style: italic; opacity: 0.9; margin-bottom: 2rem; }
+        @media (max-width:600px){ .bottom-panel { padding:1rem; height: 40%; } .narrative { font-size:0.85rem; } .cover-title { font-size: 2rem; } }
+    </style>
+</head>
+<body>
+<div class="fullscreen-bg" id="bgImage"></div>
+<div class="mode-check">
+    <input type="checkbox" id="narrativeModeCheckbox"> <label for="narrativeModeCheckbox">📖 叙事模式（不跳过章节）</label>
+</div>
+<div class="sound-control">
+    <button class="sound-btn" id="enableSoundBtn">🔊 启用音乐</button>
+    <button class="sound-btn" id="muteSoundBtn">🔇 静音</button>
+</div>
+<div class="bottom-panel" id="bottomPanel">
+    <div class="role-status hidden" id="roleStatusArea">
+        <span class="role-name" id="roleName">马克思</span>
+        <div class="stats" id="statDisplay"></div>
+    </div>
+    <div class="narrative" id="narrativeText"></div>
+    <div class="options" id="optionsArea"></div>
+</div>
+
+<script>
+    // ---------- 游戏状态 ----------
+    let gameState = {
+        role: null,
+        stageId: 0,         // 0:封面, 1-19为情景, 20结局
+        stats: { s1:3, s2:3, s3:3 },
+        flagReorganize: false,
+        flagGhost: false,
+        ended: false
+    };
+
+    let narrativeMode = false;  // 叙事模式开关，由复选框控制
+
+    const roleTextMap = {
+        marx: { name: "卡尔·马克思", stat1: "批判锐度", stat2: "组织耐心", stat3: "革命紧迫感" },
+        engels: { name: "弗里德里希·恩格斯", stat1: "实证根基", stat2: "跨阶级联结", stat3: "行动迫切度" }
+    };
+
+    // 提前结局判断（叙事模式下禁用）
+    function checkEarlyEnding() {
+        if (narrativeMode) return null;
+        const s = gameState.stats;
+        if (s.s3 >= 8 && s.s2 <= 2) return "灯塔与孤星";
+        if (s.s2 >= 8 && s.s1 <= 2) return "实战者的凯旋";
+        if (s.s1 >= 8 && s.s3 <= 2) return "流亡中的沉思";
+        return null;
+    }
+
+    // 结局文本（火种与传播已改为成功版）
+    function getEndingText(endingType) {
+        if (endingType === "火种与传播") {
+            return "✨ 结局：火种与传播 · 革命胜利 ✨\n\n《共产党宣言》指引下，巴黎公社战士攻占市政厅，红旗在巴黎上空飘扬。全欧洲无产者相继起义，推翻旧秩序。第一国际成为新的权力中心，私有制被废除，工人开始管理工厂。您的思想不再是“幽灵”，而是改写人类命运的火焰。全世界无产者，联合起来！——这一次，他们真的做到了。";
+        } else if (endingType === "灯塔与孤星") {
+            return "⚡ 结局：灯塔与孤星 ⚡\n\n您坚持最纯粹的革命路线，但大部分工人组织无法跟上您的步伐。您成为孤独的先知，《宣言》成为少数知识分子的圣书。批判的武器未能变成武器的批判。";
+        } else if (endingType === "实战者的凯旋") {
+            return "🏆 结局：实战者的凯旋 🏆\n\n您成功将《宣言》原则转化为工会互助会。1864年国际工人协会成立，您的名字被千万工人传颂。历史教科书称您为「无产阶级的组织者」。";
+        } else if (endingType === "流亡中的沉思") {
+            return "📚 结局：流亡中的沉思 📚\n\n革命失败后您避居大英博物馆，日复一日撰写《资本论》。《宣言》因您谨慎的态度而未再版。您的理论深刻影响了后世的学术批判，但革命的火苗摇曳不定。";
+        } else {
+            return "⏳ 结局：未竟之路 ⏳\n\n您踉跄前行，1848年革命浪潮退去，您辗转流亡。虽然《宣言》未能广泛传播，但您在艰难岁月中坚守信念，为未来的反抗者留下了一份精神遗产。历史将记住您的勇气。";
+        }
+    }
+
+    // ---------- 情景数据库（叙事已加长）----------
+    const scenarios = {
+        1: { 
+            narrative: (role) => role === 'marx' 
+                ? "你，卡尔·马克思，二十三岁，黑色卷发垂至额前，宽额深目，尚无胡须。你出生于普鲁士特里尔的一个犹太律师家庭，曾在波恩和柏林大学学习法律与哲学。你深受黑格尔辩证法影响，成为青年黑格尔派中最锋利的批判者。然而，你的激进文章已经引起了普鲁士当局的注意——他们指控你“亵渎宗教和社会秩序”。此刻，你站在波恩大学古老的书架前，窗外是莱茵河的灰色波涛。你感到一种撕裂：是继续躲在学术的围墙内打磨理论，还是走出去，用笔与行动去改变那个让无数工人饿死的世界？"
+                : "你，弗里德里希·恩格斯，二十二岁，浅棕色头发梳理整齐，面容清秀，尚未蓄须但留着小鬓角。你出生于巴门一个富裕的纺织工厂主家庭，本可以继承家业，享受资产阶级的优渥生活。然而，你亲眼目睹了曼彻斯特工厂里童工被机器碾断手指、女工累死在纺织机旁的惨状。那些童工与你弟弟一般大，却面色蜡黄，眼神空洞。你开始在匿名文章中批判资本主义，字字泣血。此刻，你站在自家工厂的铁门外，看着一群衣衫褴褛的童工鱼贯而入。你的心中充满了矛盾：你是资本家的儿子，却要为无产者呐喊。你听说有一位叫马克思的年轻博士也在做同样的事——也许，你们会相遇。",
+            options: null
+        },
+        2: { narrative: "经过几个月的思考与观察，你意识到自己面临一个根本性的抉择：是继续留在书房钻研哲学与政治经济学，用抽象的理论去批判现实？还是走出书斋，深入工厂和工人集会，用双脚丈量无产阶级的苦难？前者可能让你成为学术大师，但远离真实斗争；后者或许危险，却可能点燃真正的革命。你辗转反侧，最终决定：", options: [
+            { text: "埋头批判黑格尔，撰写博士论文——《德谟克利特的自然哲学和伊壁鸠鲁的自然哲学的差别》", effect: { s1:2, s2:0, s3:0 } },
+            { text: "走进工厂和工人集会，从实践中学习", effect: { s1:-1, s2:2, s3:1 } },
+            { text: "二者兼顾，白天调研，夜晚写作", effect: { s1:1, s2:1, s3:0 } }
+        ] },
+        3: { narrative: "你成为《莱茵报》的主编，这份报纸在科隆发行，迅速成为普鲁士最敢言的媒体。你用犀利的笔锋抨击书报检查令、揭露政府压迫、为穷苦农民辩护。每一期报纸都像一把匕首，刺向容克地主的咽喉。然而，柏林方面震怒了——警察局长亲自下令查封报社，并威胁要逮捕你。你的朋友们劝你收敛，但你看着那些穷人寄来的求救信，心如刀绞。你会：", options: [
+            { text: "用更尖锐的文章反击——破釜沉舟", effect: { s1:2, s2:-1, s3:2 } },
+            { text: "转战学术，暂避锋芒，去大学任教", effect: { s1:2, s2:0, s3:-1 } },
+            { text: "暗中联络自由派议员，迂回斗争，保住报纸", effect: { s1:0, s2:1, s3:0 } }
+        ] },
+        4: { narrative: "《莱茵报》被查封，你被迫流亡。你选择前往巴黎——这个革命的温床，社会主义者和工人的聚集地。在巴黎，你第一次亲眼目睹了无产者的大规模集会，听到了傅立叶、蒲鲁东等人的学说。你发现，理论若不付诸实践，终究是空中楼阁。但你也看到不同派别之间的争吵：有人主张改良，有人呼吁暴力，有人痴迷于空想公社。你必须决定如何融入这个沸腾的世界：", options: [
+            { text: "立刻加入法国工人协会，成为活跃分子", effect: { s1:-1, s2:2, s3:1 } },
+            { text: "专心研究法国革命史和政治经济学，两个月内写出新著作", effect: { s1:2, s2:-1, s3:0 } },
+            { text: "参加多个流亡者团体，建立广泛人脉", effect: { s1:0, s2:1, s3:1 } }
+        ] },
+        5: { narrative: (role) => role==='marx' ? "你在巴黎收到了一封来自曼彻斯特的长信。写信人是弗里德里希·恩格斯，一位工厂主的儿子，却用详实的数据描述了英国工人的悲惨处境——平均寿命只有三十岁，六岁孩童就要下矿井。他随信附了一份调查报告，里面记录了上百次工伤和中毒事件。你读得热血沸腾，也为自己从未进过工厂而感到惭愧。你决定：" : "你亲自深入曼彻斯特的贫民窟，混进工厂，与工人同吃同住。你看到童工们每天工作十六个小时，手指被纺织机切断，却得不到任何赔偿。你记录下所有数据，写成《英国工人阶级状况》的草稿。你感到，光写文章是不够的，必须采取行动。你决定：", options: [
+            { text: "公开发表调查报告，用事实揭露资本的血腥", effect: { s1:1, s2:1, s3:1 } },
+            { text: "暗中资助工人互助会，不求发表，直接援助", effect: { s1:0, s2:2, s3:0 } },
+            { text: "写信给英国议会请愿，寄望于渐进改良", effect: { s1:1, s2:0, s3:-1 } }
+        ] },
+        6: { narrative: (role) => `1844年8月底，你在巴黎的摄政咖啡馆第一次见到了${role==='marx' ? '恩格斯' : '马克思'}。${role==='marx' ? '恩格斯比你小两岁，金褐色头发，目光敏锐。' : '马克思比你大两岁，黑发浓密，络腮胡已经开始茂盛。'}你们聊了一个通宵，从哲学到经济，从法国革命到英国工厂。令你惊讶的是，尽管背景不同，你们的观点几乎完全一致。黎明时分，两人紧紧握手，决定共同写一本书来清算青年黑格尔派。此后，你们又连续讨论了十天。这或许是历史性的友谊。接下来你们打算：`, options: [
+            { text: "立即合著《神圣家族》，联手批判鲍威尔", effect: { s1:2, s2:0, s3:1 } },
+            { text: "先冷静观察彼此，再决定合作深度", effect: { s1:1, s2:1, s3:0 } },
+            { text: "一起起草一份《共产党信条》草案，作为未来纲领", effect: { s1:0, s2:1, s3:1 } }
+        ] },
+        7: { narrative: "《神圣家族》顺利出版，你们在书中批判了青年黑格尔派的唯心主义，强调物质生产的重要性。但出版后，有人批评你们“太书生气”，有人则说你们“煽动阶级仇恨”。你们意识到，必须进一步明确自己的哲学基础，并选择下一步的批判对象。经过讨论，你主张：", options: [
+            { text: "全力批判鲍威尔和整个青年黑格尔派，直到他们闭嘴", effect: { s1:2, s2:0, s3:0 } },
+            { text: "同时批判傅立叶、欧文等空想社会主义者，划清界限", effect: { s1:1, s2:0, s3:1 } },
+            { text: "将矛头直接指向私有制本身，发表更加激进的宣言", effect: { s1:1, s2:0, s3:2 } }
+        ] },
+        8: { narrative: "法国政府迫于普鲁士的外交压力，下令将你驱逐出境。你不得不再次流亡。这一次你选择了比利时的布鲁塞尔——一个相对自由的学术之城。你和妻子燕妮在风雪中乘马车离开巴黎，身后是渐行渐远的塞纳河。布鲁塞尔的生活很清苦，但这里没有警察日夜监视。你决定：", options: [
+            { text: "秘密返回巴黎，继续参与工人运动，哪怕被通缉", effect: { s1:-1, s2:1, s3:2 } },
+            { text: "在布鲁塞尔建立秘密联络点，联络各国流亡者", effect: { s1:0, s2:2, s3:0 } },
+            { text: "专心写作，完成《德意志意识形态》这部巨著", effect: { s1:2, s2:-1, s3:-1 } }
+        ] },
+        9: { narrative: "经过一年多的辛苦写作，《德意志意识形态》完成了。在这部书稿中，你和恩格斯第一次系统地阐述了历史唯物主义：不是意识决定生活，而是生活决定意识；一切历史冲突都根源于生产力和交往形式之间的矛盾。书稿厚厚一摞，却找不到愿意出版的出版商——因为普鲁士警方对所有激进书籍都严查。看着积灰的手稿，你感到愤怒又无助。你决定：", options: [
+            { text: "自费印刷小册子，秘密散发给工人", effect: { s1:-1, s2:2, s3:1 } },
+            { text: "寄给学术界名人，争取理论同盟", effect: { s1:2, s2:0, s3:-1 } },
+            { text: "先保存手稿，等待时机成熟再出版", effect: { s1:1, s2:-1, s3:0 } }
+        ] },
+        10: { narrative: "1847年初，你收到一封来自伦敦的信。信是从一个叫做“正义者同盟”的德意志工人秘密组织寄来的。他们希望你能为他们起草一份新的纲领。这个同盟的前身是流亡伦敦的工人互助会，口号还是“人人皆兄弟”。你觉得这个口号太含糊，充满了宗教色彩。但这是一个接触真实工人运动的绝佳机会。面对这个请求，你考虑再三后：", options: [
+            { text: "要求彻底改组同盟，更名为“共产主义者同盟”，并提出“全世界无产者联合起来”的口号", effect: { s1:0, s2:2, s3:1 }, flag: "reorganize" },
+            { text: "只提供理论指导，不介入组织事务，保持学者身份", effect: { s1:1, s2:-2, s3:0 } },
+            { text: "同意入盟，但对他们的保守策略持保留态度", effect: { s1:0, s2:1, s3:0 } }
+        ] },
+        11: { narrative: "同盟伦敦大会如期召开。你站在讲台上，面对几十双来自德国、英国、法国的工人代表的眼睛，深吸一口气。有人高呼“我们要立刻起义！”有人则主张“先发展教育”。你清了清嗓子，缓缓说出你的见解：", options: [
+            { text: "强调暴力革命不可避免，只有枪杆子才能推翻旧世界", effect: { s1:-1, s2:1, s3:2 } },
+            { text: "侧重经济分析，说明资本主义的内在矛盾必然导致灭亡", effect: { s1:2, s2:0, s3:0 } },
+            { text: "呼吁各国工人成立国际性组织，联合起来", effect: { s1:0, s2:2, s3:0 } }
+        ] },
+        12: { narrative: "同盟委托你二人撰写正式纲领。你把自己关在布鲁塞尔同盟街的寓所里，窗外大雪纷飞，壁炉里的火苗忽明忽暗。恩格斯从曼彻斯特寄来了大量工厂调查报告。你日夜写作，极度疲惫，但脑海里有一个声音催促你：这是为全世界无产者书写的第一份宣言！必须字字千钧。你思考着开篇第一句话——应该如何让读者一眼就感受到震撼？", options: [
+            { text: "用「一个幽灵，共产主义的幽灵，在欧洲游荡。」——充满诗意和战斗性", effect: { s1:1, s2:0, s3:2 }, flag: "ghost" },
+            { text: "用直白口号「消灭私有制！全世界无产者联合起来！」", effect: { s1:0, s2:1, s3:2 } },
+            { text: "插入长篇政治经济学分析，从剩余价值开始论证", effect: { s1:2, s2:-1, s3:-1 } }
+        ] },
+        13: { narrative: "《共产党宣言》终于完稿，你将它秘密送至伦敦一家小印刷厂。然而警方似乎嗅到了风声，开始搜查可疑的印刷所。如果《宣言》被查抄，那数月的心血将付诸东流。印刷工人们紧张地看着你，等你拿主意。你深吸一口气，决定：", options: [
+            { text: "冒险立即印刷，连夜散发到工人手中", effect: { s1:-1, s2:2, s3:1 } },
+            { text: "推迟出版，修改得更隐晦，以规避检查", effect: { s1:2, s2:-1, s3:-1 } },
+            { text: "分章节在德国流亡者报纸上连载，分散风险", effect: { s1:1, s2:1, s3:0 } }
+        ] },
+        14: { narrative: "1848年2月，《共产党宣言》刚刚在伦敦出版，书页甚至还带着油墨味。突然，消息传来：巴黎爆发了二月革命，奥尔良王朝被推翻，工人和学生占领了市政厅。整个欧洲像一座活火山。你激动得浑身发抖——也许，革命就在眼前！你立刻召集同志，商讨对策。此时，你最应该：", options: [
+            { text: "立刻前往巴黎，加入革命队伍", effect: { s1:-2, s2:1, s3:2 } },
+            { text: "留在布鲁塞尔，通过文章声援，让理性指引革命", effect: { s1:1, s2:-1, s3:0 } },
+            { text: "前往伦敦，协调各国工人统一行动", effect: { s1:1, s2:2, s3:0 } }
+        ] },
+        15: { narrative: "革命浪潮迅速蔓延到德意志各邦。你回到普鲁士的科隆，与同志们一起创办了《新莱茵报》。这份报纸成了革命最激进的喉舌。但你清楚，普鲁士政府正等待机会关闭它，并逮捕你。每一天，你都能听到门外若有若无的军靴声。你必须决定办报的方针：", options: [
+            { text: "每日发表激烈檄文，直接号召武装起义", effect: { s1:-1, s2:1, s3:2 } },
+            { text: "既批评政府，也批评小资产阶级的动摇，保持独立", effect: { s1:1, s2:0, s3:0 } },
+            { text: "用报纸组织募捐和武器支援，将舆论转化为行动", effect: { s1:-1, s2:2, s3:1 } }
+        ] },
+        16: { narrative: "正如所料，普鲁士政府以“煽动叛乱”的罪名逮捕了你。法庭上，检察官举着厚厚的《新莱茵报》合订本，逐条念出你的“罪行”。旁听席里挤满了工人和学生，他们紧握拳头。法官让你自行辩护。你站起来，整理了一下领口，决定：", options: [
+            { text: "慷慨激昂，痛斥君主制和贵族阶级", effect: { s1:-1, s2:1, s3:2 } },
+            { text: "引用法律条文，巧妙脱罪，保留革命火种", effect: { s1:1, s2:0, s3:-1 } },
+            { text: "保持沉默，让法官和陪审团自己判断正义在哪一方", effect: { s1:0, s2:-1, s3:0 } }
+        ] },
+        17: { narrative: "虽然你被无罪释放，但革命最终还是失败了。普鲁士政府关闭了《新莱茵报》，将你驱逐出境。你和家人被迫流亡伦敦，住在破旧的旅馆里，连面包都买不起。恩格斯不顾家人的反对，从曼彻斯特寄来资金，但这点钱远远不够。你望着窗外雾都的灰色天空，感到前所未有的孤独。但你知道，绝不能停下。接下来你打算：", options: [
+            { text: "继续写作，完成《政治经济学批判》，奠定理论基础", effect: { s1:2, s2:-1, s3:-1 } },
+            { text: "秘密重建共产主义者同盟，重整旗鼓", effect: { s1:-1, s2:2, s3:1 } },
+            { text: "接受恩格斯资助，同时为美国报纸撰稿，维持生计和影响力", effect: { s1:1, s2:0, s3:-1 } }
+        ] },
+        18: { narrative: "1860年代，你已经年过半百，花白的胡须垂到胸前，眼镜片后的目光依然锐利。你每日都在大英博物馆的圆形阅览室里写作，周围是堆成山的书。第一卷《资本论》终于要付梓了。此时，国际工人协会（第一国际）在伦敦成立，同志们一致推举你作为领袖。这把椅子既是荣耀，也是沉重的负担。你的身体越来越差，咳嗽不止。你决定：", options: [
+            { text: "全身心投入理论，婉拒领导职务，写完《资本论》", effect: { s1:2, s2:-1, s3:-1 } },
+            { text: "积极领导第一国际，协调各国工人运动", effect: { s1:-1, s2:2, s3:1 } },
+            { text: "二者兼顾，白天处理国际协会事务，夜晚写作", effect: { s1:1, s2:1, s3:0 } }
+        ] },
+        19: { narrative: "你晚年看到《共产党宣言》被译成了俄语、英语、法语、意大利语、西班牙语等十几种语言，在世界各地秘密传抄。年轻工人们说，读了这本书才知道自己为什么被剥削。你感到，播下的种子似乎已经发芽。但也有人篡改你的意思，鼓吹和平过渡。在生命的最后几年，你常常独自坐在壁炉边，看着跳动的火焰。你心中最想说的是：", options: [
+            { text: "欣慰：“火种已经撒下，总有一天会燃遍全世界。”", effect: { s1:0, s2:0, s3:0 } },
+            { text: "忧思：“革命尚未成功，还有无数工人仍在受苦。”", effect: { s1:0, s2:0, s3:0 } },
+            { text: "沉默，只是轻轻点头，然后继续看下一封来信。", effect: { s1:0, s2:0, s3:0 } }
+        ] }
+    };
+
+    // ---------- UI 函数 ----------
+    function setBackgroundImage(stageId) {
+        let imgName;
+        if (stageId === 0) imgName = "cover.jpg";
+        else if (stageId >= 1 && stageId <= 18) imgName = `chapter${stageId}.jpg`;
+        else imgName = "chapter19.jpg";  // 结局图可复用chapter19
+        document.getElementById("bgImage").style.backgroundImage = `url('images/${imgName}')`;
+    }
+
+    function updateUI() {
+        if (gameState.ended) return;
+        const stage = gameState.stageId;
+        const role = gameState.role;
+        const stats = gameState.stats;
+        const roleInfo = roleTextMap[role];
+
+        const statusDiv = document.getElementById("roleStatusArea");
+        if (stage === 0 || stage === 20) {
+            statusDiv.classList.add("hidden");
+        } else {
+            statusDiv.classList.remove("hidden");
+            document.getElementById("roleName").innerText = roleInfo.name;
+            document.getElementById("statDisplay").innerHTML = `${roleInfo.stat1}:${stats.s1} / ${roleInfo.stat2}:${stats.s2} / ${roleInfo.stat3}:${stats.s3}`;
+        }
+
+        setBackgroundImage(stage);
+
+        const narrDiv = document.getElementById("narrativeText");
+        const optionsDiv = document.getElementById("optionsArea");
+
+        if (stage === 0) {
+            narrDiv.innerHTML = `
+                <div class="cover-title">重回1848</div>
+                <div class="cover-sub">体验 · 重生之成为马克思或恩格斯</div>
+                <div style="text-align:center; margin-top: 1rem;">点击下方按钮，开始你的思想旅程</div>
+            `;
+            optionsDiv.innerHTML = `<button id="startGameBtn">🚩 开始游戏</button>`;
+            document.getElementById("startGameBtn")?.addEventListener("click", () => chooseRole());
+            return;
+        }
+
+        if (stage === 20) {
+            let endingType = "未竟之路";
+            const s = gameState.stats;
+            if (gameState.flagReorganize && gameState.flagGhost && s.s1>=5 && s.s2>=5 && s.s3>=5) endingType = "火种与传播";
+            else if (s.s3 >= 8 && s.s2 <= 4) endingType = "灯塔与孤星";
+            else if (s.s2 >= 8 && s.s1 >= 5) endingType = "实战者的凯旋";
+            else if (s.s1 >= 8 && s.s3 <= 4) endingType = "流亡中的沉思";
+            const endingText = getEndingText(endingType);
+            narrDiv.innerHTML = `—— 1848年后的岁月 ——\n\n${endingText}\n\n感谢参与这段思想的航程。`;
+            optionsDiv.innerHTML = `<button id="resetGameBtn">📖 重新开始</button>`;
+            document.getElementById("resetGameBtn")?.addEventListener("click", () => resetGame());
+            gameState.ended = true;
+            return;
+        }
+
+        const sc = scenarios[stage];
+        if (!sc) return;
+        const narrative = typeof sc.narrative === 'function' ? sc.narrative(role) : sc.narrative;
+        narrDiv.innerHTML = narrative;
+
+        if (sc.options) {
+            optionsDiv.innerHTML = "";
+            sc.options.forEach((opt, idx) => {
+                const btn = document.createElement("button");
+                btn.innerText = `${String.fromCharCode(65+idx)}. ${opt.text}`;
+                btn.onclick = () => applyChoice(opt, stage);
+                optionsDiv.appendChild(btn);
+            });
+        } else {
+            optionsDiv.innerHTML = `<button id="continueBtn">➡️ 继续</button>`;
+            document.getElementById("continueBtn")?.addEventListener("click", () => nextStage());
+        }
+    }
+
+    function applyChoice(opt, currentStage) {
+        if (opt.effect) {
+            let newStats = { ...gameState.stats };
+            newStats.s1 = Math.min(10, Math.max(0, newStats.s1 + (opt.effect.s1 || 0)));
+            newStats.s2 = Math.min(10, Math.max(0, newStats.s2 + (opt.effect.s2 || 0)));
+            newStats.s3 = Math.min(10, Math.max(0, newStats.s3 + (opt.effect.s3 || 0)));
+            gameState.stats = newStats;
+        }
+        if (opt.flag === "reorganize") gameState.flagReorganize = true;
+        if (opt.flag === "ghost") gameState.flagGhost = true;
+
+        const earlyEnding = checkEarlyEnding();
+        if (earlyEnding && currentStage < 19) {
+            // 直接进入结局
+            gameState.stageId = 20;
+            updateUI();
+            saveGame();
+            return;
+        }
+
+        nextStage();
+    }
+
+    function nextStage() {
+        if (gameState.stageId === 19) {
+            gameState.stageId = 20;
+            updateUI();
+            saveGame();
+        } else if (gameState.stageId < 19) {
+            gameState.stageId++;
+            updateUI();
+            saveGame();
+        }
+    }
+
+    function chooseRole() {
+        let choice = prompt("选择你的角色：\n输入 1 或 Marx → 卡尔·马克思\n输入 2 或 Engels → 弗里德里希·恩格斯", "Marx");
+        if (!choice) choice = "Marx";
+        if (choice.toLowerCase().startsWith("m") || choice === "1") gameState.role = "marx";
+        else gameState.role = "engels";
+        gameState.stageId = 1;
+        gameState.stats = { s1:3, s2:3, s3:3 };
+        gameState.flagReorganize = false;
+        gameState.flagGhost = false;
+        gameState.ended = false;
+        updateUI();
+        saveGame();
+    }
+
+    function resetGame() {
+        if (bgMusic) { bgMusic.pause(); bgMusic.currentTime = 0; soundEnabled = false; }
+        gameState = {
+            role: null,
+            stageId: 0,
+            stats: { s1:3, s2:3, s3:3 },
+            flagReorganize: false,
+            flagGhost: false,
+            ended: false
+        };
+        sessionStorage.removeItem("manifest1848_game");
+        updateUI();
+    }
+
+    function saveGame() {
+        sessionStorage.setItem("manifest1848_game", JSON.stringify({
+            role: gameState.role,
+            stageId: gameState.stageId,
+            stats: gameState.stats,
+            flagReorganize: gameState.flagReorganize,
+            flagGhost: gameState.flagGhost,
+            ended: gameState.ended
+        }));
+    }
+
+    function loadGame() {
+        const saved = sessionStorage.getItem("manifest1848_game");
+        if (saved) {
+            try {
+                const data = JSON.parse(saved);
+                gameState.role = data.role;
+                gameState.stageId = data.stageId;
+                gameState.stats = data.stats;
+                gameState.flagReorganize = data.flagReorganize;
+                gameState.flagGhost = data.flagGhost;
+                gameState.ended = data.ended;
+                updateUI();
+                return true;
+            } catch(e) {}
+        }
+        return false;
+    }
+
+    // ---------- 音乐系统 ----------
+    let soundEnabled = false;
+    let bgMusic = null;
+    function initMusic() {
+        if (!bgMusic) {
+            bgMusic = new Audio('sounds/dj_always.mp3');
+            bgMusic.loop = true;
+            bgMusic.volume = 0.3;
+        }
+    }
+    function toggleMusic(enable) {
+        soundEnabled = enable;
+        if (enable) {
+            initMusic();
+            bgMusic.play().catch(e => console.log("音乐播放失败，请确保文件存在且浏览器允许自动播放"));
+        } else {
+            if (bgMusic) { bgMusic.pause(); bgMusic.currentTime = 0; }
+        }
+    }
+
+    // 叙事模式复选框
+    document.getElementById("narrativeModeCheckbox").addEventListener("change", (e) => {
+        narrativeMode = e.target.checked;
+        if (narrativeMode) {
+            alert("叙事模式已开启：将不会因为数值极端而提前结束，您将走完所有章节。");
+        } else {
+            alert("叙事模式已关闭：您的选择可能导致提前结局。");
+        }
+    });
+
+    document.getElementById("enableSoundBtn").addEventListener("click", () => {
+        toggleMusic(true);
+        alert("音乐已启用。请确保 sounds/dj_always.mp3 存在。");
+    });
+    document.getElementById("muteSoundBtn").addEventListener("click", () => toggleMusic(false));
+
+    // 启动游戏
+    if (!loadGame()) {
+        gameState.stageId = 0;
+        gameState.role = null;
+        updateUI();
+    }
+    initMusic();
+</script>
+</body>
+</html>
